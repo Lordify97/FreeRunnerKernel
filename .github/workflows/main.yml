@@ -1,4 +1,92 @@
-- name: Build beyond0lte Kernel (KernelSU-Next + NetHunter + ETH)
+name: Build FreeRunnerKernel S10e (KernelSU-Next + NetHunter + ETH)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Maximize disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip unzip wget
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-beyond0lte-${{ github.sha }}
+          restore-keys: |
+            ccache-beyond0lte-
+
+      - name: Initialize logs
+        run: |
+          mkdir -p "$RUNNER_TEMP/kernel-logs" "$RUNNER_TEMP/ccache"
+          : > "$RUNNER_TEMP/kernel-logs/build.log"
+          : > "$RUNNER_TEMP/kernel-logs/errors.log"
+          : > "$RUNNER_TEMP/kernel-logs/failed_steps.log"
+
+      - name: Switch to KernelSU-Next (legacy 4.14)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          LOG="$RUNNER_TEMP/kernel-logs/build.log"
+          ERR="$RUNNER_TEMP/kernel-logs/errors.log"
+          {
+            rm -rf KernelSU KernelSU-Next drivers/kernelsu
+            git clone --depth=1 -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
+            bash KernelSU-Next/kernel/setup.sh
+          } 2>&1 | tee -a "$LOG"
+          rc=${PIPESTATUS[0]}
+          grep -iE '(^|[^[:alnum:]_])(error:|fatal error:|undefined reference|no such file or directory|failed)([^[:alnum:]_]|$)' "$LOG" >> "$ERR" || true
+          if [ "$rc" -ne 0 ]; then
+            echo "Switch to KernelSU-Next (exit $rc)" >> "$RUNNER_TEMP/kernel-logs/failed_steps.log"
+            exit "$rc"
+          fi
+
+      - name: Download and extract ZyCromerZ Clang release archive
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          LOG="$RUNNER_TEMP/kernel-logs/build.log"
+          ERR="$RUNNER_TEMP/kernel-logs/errors.log"
+          {
+            mkdir -p toolchain
+            CLANG_TAG="14.0.6-20261022-release"
+            CLANG_TAR="Clang-14.0.6-20261022.tar.gz"
+
+            wget -q "https://github.com/ZyCromerZ/Clang/releases/download/${CLANG_TAG}/${CLANG_TAR}" -O clang.tar.gz
+            tar -xzf clang.tar.gz -C toolchain
+            rm -f clang.tar.gz
+
+            if [ ! -x "$PWD/toolchain/bin/clang" ]; then
+              SUBDIR="$(find "$PWD/toolchain" -maxdepth 2 -type f -name clang -perm -111 | head -n 1 | xargs -r dirname | xargs -r dirname)"
+              if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "$PWD/toolchain" ]; then
+                mv "$SUBDIR"/* "$PWD/toolchain/"
+              fi
+            fi
+
+            ls -la "$PWD/toolchain/bin/clang"
+          } 2>&1 | tee -a "$LOG"
+          rc=${PIPESTATUS[0]}
+          grep -iE '(^|[^[:alnum:]_])(error:|fatal error:|undefined reference|no such file or directory|failed)([^[:alnum:]_]|$)' "$LOG" >> "$ERR" || true
+          if [ "$rc" -ne 0 ]; then
+            echo "Download ZyCromerZ Clang (exit $rc)" >> "$RUNNER_TEMP/kernel-logs/failed_steps.log"
+            exit "$rc"
+          fi
+
+      - name: Build beyond0lte Kernel (KernelSU-Next + NetHunter + ETH)
         continue-on-error: true
         run: |
           set -o pipefail
@@ -19,7 +107,6 @@
 
             ccache -z
 
-            # 1. Inspect and apply safe low-current / thermistor fallback patches if present
             python3 - <<'PYEOF'
 import os
 import re
@@ -46,7 +133,6 @@ for path in sorted(files):
     if temp_syms:
         print(f"[TEMP/FG SYMBOLS in {os.path.basename(path)}]: {', '.join(temp_syms[:20])}")
 
-    # Raise low dead-thermistor input current caps while keeping overheat checks intact
     src = re.sub(
         r'(\b(?:input_current|chr_input_limit|icl)\b[^\n;]*?=\s*)(?:75|100)(\s*;)',
         r'\g<1>1500\g<2> /* patched: raised from low dead-thermistor cap */',
@@ -68,14 +154,12 @@ for path in sorted(files):
         print(f"[NO_MATCH] {path}")
 PYEOF
 
-            # 2. Base defconfig + NetHunter merge
             make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="ccache clang"
 
             if [ -f "$KERNEL_DIR/arch/arm64/configs/nethunter.config" ]; then
               "$KERNEL_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" "$OUT_DIR/.config" "$KERNEL_DIR/arch/arm64/configs/nethunter.config"
             fi
 
-            # 3. Enable a symbol only if defined in the kernel tree's Kconfig files
             enable_if_in_tree() {
               local sym="$1"
               local cfg_name="${sym#CONFIG_}"
@@ -87,12 +171,10 @@ PYEOF
               fi
             }
 
-            # Keep KernelSU enabled (required for root & module)
             "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
               --enable KSU --enable KSU_MANUAL_HOOK \
               --disable KSU_SUSFS --disable KPM --disable NOMOUNT
 
-            # Requested USB gadgets, Ethernet drivers, and router/network extras
             REQUESTED_SYMS=(
               CONFIG_USB_CONFIGFS_ACM
               CONFIG_USB_CONFIGFS_F_HID
@@ -116,7 +198,6 @@ PYEOF
             done
 
             make -C "$KERNEL_DIR" O="$OUT_DIR" olddefconfig LLVM=1 CC="ccache clang"
-            # -k keeps compiling other objects so multiple errors can be collected
             make -C "$KERNEL_DIR" O="$OUT_DIR" -k -j"$(nproc)" LLVM=1 CC="ccache clang"
 
             ccache -s
@@ -127,3 +208,74 @@ PYEOF
             echo "Build beyond0lte Kernel (exit $rc)" >> "$RUNNER_TEMP/kernel-logs/failed_steps.log"
             exit "$rc"
           fi
+
+      - name: Package with Lordify97/Anykernel
+        if: "!cancelled()"
+        continue-on-error: true
+        run: |
+          if [ ! -f out/beyond0lte/arch/arm64/boot/Image ]; then
+            echo "Skipping AnyKernel packaging: out/beyond0lte/arch/arm64/boot/Image not found." | tee -a "$RUNNER_TEMP/kernel-logs/build.log"
+            echo "Package AnyKernel (missing Image)" >> "$RUNNER_TEMP/kernel-logs/failed_steps.log"
+            exit 1
+          fi
+          set -o pipefail
+          LOG="$RUNNER_TEMP/kernel-logs/build.log"
+          ERR="$RUNNER_TEMP/kernel-logs/errors.log"
+          {
+            git clone --depth=1 https://github.com/Lordify97/Anykernel.git AnyKernel
+            cp out/beyond0lte/arch/arm64/boot/Image AnyKernel/Image
+            cd AnyKernel
+            sed -i "/device.name1=.*/c\device.name1=beyond0lte" anykernel.sh
+            zip -r9 ../FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-Next-NetHunter-ETH.zip * -x .git\* README.md\*
+          } 2>&1 | tee -a "$LOG"
+          rc=${PIPESTATUS[0]}
+          grep -iE '(^|[^[:alnum:]_])(error:|fatal error:|undefined reference|no such file or directory|failed)([^[:alnum:]_]|$)' "$LOG" >> "$ERR" || true
+          if [ "$rc" -ne 0 ]; then
+            echo "Package AnyKernel (exit $rc)" >> "$RUNNER_TEMP/kernel-logs/failed_steps.log"
+            exit "$rc"
+          fi
+
+      - name: Upload Flashable Kernel Zip
+        if: "!cancelled()"
+        uses: actions/upload-artifact@v4
+        with:
+          name: FrEeRuNnErKeRnEl-beyond0lte-KernelSU-Next-ETH
+          path: FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-Next-ETH.zip
+
+      - name: Print all errors and logs on failure
+        if: failure()
+        run: |
+          LOG="$RUNNER_TEMP/kernel-logs/build.log"
+          ERR="$RUNNER_TEMP/kernel-logs/errors.log"
+          FAILS="$RUNNER_TEMP/kernel-logs/failed_steps.log"
+
+          echo "=========================================="
+          echo "FAILED STEPS SUMMARY"
+          echo "=========================================="
+          if [ -s "$FAILS" ]; then
+            cat "$FAILS"
+          else
+            echo "No step failure recorded (check build log below)."
+          fi
+
+          echo ""
+          echo "=========================================="
+          echo "ALL COLLECTED ERRORS (DEDUPLICATED)"
+          echo "=========================================="
+          if [ -s "$ERR" ]; then
+            sort -u "$ERR"
+          else
+            echo "No error lines matched pattern."
+          fi
+
+          echo ""
+          echo "=========================================="
+          echo "LAST 250 LINES OF FULL BUILD LOG"
+          echo "=========================================="
+          if [ -s "$LOG" ]; then
+            tail -n 250 "$LOG"
+          else
+            echo "Build log is empty."
+          fi
+
+          exit 1
