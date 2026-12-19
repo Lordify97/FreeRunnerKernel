@@ -25,12 +25,12 @@ jobs:
       - name: Switch to KernelSU-Next (legacy 4.14)
         run: |
           rm -rf KernelSU KernelSU-Next drivers/kernelsu
-          curl -LSs "https://githubusercontent.com" | bash -s legacy
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
 
-      - name: Download ZyClang-23 Toolchain
+      - name: Download ZyClang Toolchain
         run: |
           mkdir -p toolchain
-          CLANG_URL=$(curl -s https://github.com | grep -oE "https://[^\"]+Clang-23[^\"]+\.tar\.gz" | head -n 1)
+          CLANG_URL=$(curl -s https://githubusercontent.com | tr -d '\r\n')
           echo "Downloading $CLANG_URL"
           curl -L "$CLANG_URL" -o clang.tar.gz
           tar -xzf clang.tar.gz -C toolchain
