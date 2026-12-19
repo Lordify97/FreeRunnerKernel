@@ -25,17 +25,18 @@ jobs:
       - name: Switch to KernelSU-Next (legacy 4.14)
         run: |
           rm -rf KernelSU KernelSU-Next drivers/kernelsu
-          git clone --depth=1 -b legacy https://github.com KernelSU-Next
+          git clone --depth=1 -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
           cd KernelSU-Next/kernel
           bash setup.sh
 
       - name: Download ZyClang Toolchain
         run: |
-          git clone --depth=1 https://gitlab.com toolchain
+          # Replace <zyclang-repo> with your exact GitLab owner/repo path
+          git clone --depth=1 https://gitlab.com/<zyclang-repo>.git toolchain
 
       - name: Build beyond0lte Kernel (KernelSU-Next + NetHunter + ETH)
         run: |
-          export PATH="$PWD/toolchain/bin:$PATH"
+          export PATH="/usr/lib/ccache:$PWD/toolchain/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           export KBUILD_BUILD_USER="Lordify"
@@ -44,7 +45,7 @@ jobs:
           KERNEL_DIR="$(pwd)"
           OUT_DIR="$KERNEL_DIR/out/beyond0lte"
 
-          make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="clang"
+          make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="ccache clang"
 
           if [ -f "$KERNEL_DIR/arch/arm64/configs/nethunter.config" ]; then
             "$KERNEL_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" "$OUT_DIR/.config" "$KERNEL_DIR/arch/arm64/configs/nethunter.config"
@@ -58,12 +59,13 @@ jobs:
             --enable MII --enable USB_NET_DRIVERS --enable USB_USBNET \
             --enable USB_NET_DM9601 --enable USB_NET_SR9700
 
-          make -C "$KERNEL_DIR" O="$OUT_DIR" olddefconfig LLVM=1 CC="clang"
-          make -C "$KERNEL_DIR" O="$OUT_DIR" -j"$(nproc)" LLVM=1 CC="clang"
+          make -C "$KERNEL_DIR" O="$OUT_DIR" olddefconfig LLVM=1 CC="ccache clang"
+          make -C "$KERNEL_DIR" O="$OUT_DIR" -j"$(nproc)" LLVM=1 CC="ccache clang"
 
-      - name: Package with Lordify97/Anykernel
+      - name: Package with AnyKernel
         run: |
-          git clone --depth=1 https://github.com AnyKernel
+          # Replace <anykernel-repo> with your exact GitHub owner/repo path (e.g. Lordify97/AnyKernel)
+          git clone --depth=1 https://github.com/<anykernel-repo>.git AnyKernel
           cp out/beyond0lte/arch/arm64/boot/Image AnyKernel/Image
           cd AnyKernel
           sed -i "/device.name1=.*/c\device.name1=beyond0lte" anykernel.sh
@@ -73,4 +75,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: FrEeRuNnErKeRnEl-beyond0lte-KernelSU-Next-ETH
-          path: FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-Next-NetHunter-ETH.zip
+          path: FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-Next-ETH.zip
