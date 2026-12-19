@@ -1,0 +1,56 @@
+name: Build FreeRunnerKernel S10e
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Maximize disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 python2 zip unzip wget
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Download AOSP Clang & GCC toolchains
+        run: |
+          mkdir -p toolchain/clang toolchain/gcc64 toolchain/gcc32
+          curl -L https://googlesource.com -o clang.tar.gz
+          tar -xzf clang.tar.gz -C toolchain/clang
+          git clone --depth=1 https://github.com toolchain/gcc64
+          git clone --depth=1 https://github.com toolchain/gcc32
+
+      - name: Build Kernel
+        run: |
+          export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          mkdir -p out
+          make O=out ARCH=arm64 exynos9820-beyond0lte_defconfig
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- LLVM=1 LLVM_IAS=1 Image dtb.img dtbo.img
+
+      - name: Package AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com AnyKernel3
+          cp out/arch/arm64/boot/Image AnyKernel3/
+          cp out/arch/arm64/boot/dtb.img AnyKernel3/ 2>/dev/null || true
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/ 2>/dev/null || true
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's|/dev/block/platform/omap/omap_hsmmc.0/by-name/boot|/dev/block/by-name/boot|g' AnyKernel3/anykernel.sh
+          cd AnyKernel3 && zip -r9 ../FreeRunnerKernel-beyond0lte-eth.zip * -x .git README.md *placeholder
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeRunnerKernel-beyond0lte-eth
+          path: FreeRunnerKernel-beyond0lte-eth.zip
