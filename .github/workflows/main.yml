@@ -2,6 +2,15 @@ name: Build FreeRunnerKernel S10e (KernelSU-Next + NetHunter + ETH)
 
 on:
   workflow_dispatch:
+    inputs:
+      ksu:
+        description: "Root driver: oldnext = the exact KernelSU-Next driver your working kernel had (builds the repo as of Nov 20, before the KazeSU swap); kazesu = current repo + KazeSU; next = plain KernelSU-Next legacy"
+        type: choice
+        default: oldnext
+        options:
+          - oldnext
+          - kazesu
+          - next
 
 jobs:
   build:
@@ -20,7 +29,9 @@ jobs:
       - name: Checkout kernel source
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          ref: ${{ inputs.ksu == 'oldnext' && 'a6eb8e3d8a899e943970fa61f604978bb3f3799e' || github.sha }}
+          fetch-depth: 0
+          submodules: recursive
 
       - name: Restore ccache
         uses: actions/cache@v4
@@ -38,6 +49,7 @@ jobs:
           : > "$RUNNER_TEMP/kernel-logs/failed_steps.log"
 
       - name: Switch to KernelSU-Next (legacy 4.14)
+        if: ${{ inputs.ksu == 'next' }}
         continue-on-error: true
         run: |
           set -o pipefail
@@ -91,6 +103,8 @@ jobs:
       - name: Build beyond0lte Kernel (KernelSU-Next + NetHunter + ETH)
         continue-on-error: true
         shell: bash
+        env:
+          KSU_MODE: ${{ inputs.ksu }}
         run: |
           mkdir -p "$RUNNER_TEMP/kernel-logs"
           LOG="$RUNNER_TEMP/kernel-logs/build.log"
@@ -220,9 +234,18 @@ jobs:
               fi
             }
 
-            "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
-              --enable KSU --enable KSU_MANUAL_HOOK \
-              --disable KSU_SUSFS --disable KPM --disable NOMOUNT
+            echo "Root driver mode: $KSU_MODE"
+            if [ "$KSU_MODE" = "next" ]; then
+              "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
+                --enable KSU --enable KSU_MANUAL_HOOK \
+                --disable KSU_SUSFS --disable KPM --disable NOMOUNT
+            else
+              # oldnext / kazesu: keep the KSU / SUSFS settings from the repo's own defconfig untouched
+              test -f "$KERNEL_DIR/drivers/kernelsu/Kconfig" || { echo "ERROR: drivers/kernelsu/Kconfig missing, the KernelSU submodule was not fetched."; exit 1; }
+              for d in KernelSU KernelSU-Next; do
+                [ -d "$KERNEL_DIR/$d/kernel" ] && echo "Driver folder $d commit: $(git -C "$KERNEL_DIR/$d" rev-parse --short HEAD 2>/dev/null) ($(git -C "$KERNEL_DIR/$d" describe --tags 2>/dev/null))"
+              done
+            fi
 
             # NET_SCH_CAKE needs kernel 4.19+ and WIREGUARD 5.6+: on a 4.14 tree they are skipped, which is expected.
             REQUESTED_SYMS=(
