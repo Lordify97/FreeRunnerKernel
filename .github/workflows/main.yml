@@ -46,7 +46,7 @@ jobs:
           {
             set -e
             rm -rf KernelSU KernelSU-Next drivers/kernelsu
-            git clone --depth=1 -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
+            git clone -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
             bash KernelSU-Next/kernel/setup.sh
           } 2>&1 | tee -a "$LOG"
           rc=${PIPESTATUS[0]}
@@ -130,6 +130,25 @@ jobs:
           print("Total replacements: %d%s" % (patched, "" if patched else "  <-- nothing matched, the charger limit is NOT changed"))
           PY
 
+          cat > "$RUNNER_TEMP/patch_thermistor.py" <<'PY'
+          import sys
+          p = "drivers/battery_v2/sec_battery.c"
+          s = open(p, encoding="utf-8", errors="ignore").read()
+          MARK = "patched: dead battery thermistor"
+          if MARK in s:
+              print("[THERM] already patched")
+              sys.exit(0)
+          anchor = "\tbattery->temperature = batt_temp;\n"
+          if s.count(anchor) != 1:
+              print("[THERM] anchor found %d times, expected 1: temperature patch NOT applied" % s.count(anchor))
+              sys.exit(1)
+          add = ("\t/* " + MARK + " (reads about -20 C): use the charger-side temperature instead */\n"
+                 "\tif (batt_temp <= -190 && chg_temp > -100 && chg_temp < 800)\n"
+                 "\t\tbatt_temp = chg_temp;\n")
+          open(p, "w", encoding="utf-8").write(s.replace(anchor, add + anchor))
+          print("[THERM] patched " + p)
+          PY
+
           set +e
           {
             set -e
@@ -180,6 +199,7 @@ jobs:
 
             repair_drivers
             python3 "$RUNNER_TEMP/patch_battery.py" "$INPUT_LIMIT_MA"
+            python3 "$RUNNER_TEMP/patch_thermistor.py"
 
             make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="ccache clang"
 
