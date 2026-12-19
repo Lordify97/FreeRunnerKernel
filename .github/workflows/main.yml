@@ -1,4 +1,4 @@
-name: Build FreeRunnerKernel S10e
+name: Build FreeRunnerKernel S10e (KazeSU + NetHunter + ETH)
 
 on:
   workflow_dispatch:
@@ -12,45 +12,66 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
           df -h
 
-      - name: Install dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 python2 zip unzip wget
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip unzip wget
 
-      - name: Checkout kernel source
+      - name: Checkout kernel source (with submodules)
         uses: actions/checkout@v4
         with:
-          depth: 1
+          submodules: recursive
+          fetch-depth: 0
 
-      - name: Download AOSP Clang & GCC toolchains
+      - name: Download ZyClang-23 Toolchain
         run: |
-          mkdir -p toolchain/clang toolchain/gcc64 toolchain/gcc32
-          curl -L https://googlesource.com -o clang.tar.gz
-          tar -xzf clang.tar.gz -C toolchain/clang
-          git clone --depth=1 https://github.com toolchain/gcc64
-          git clone --depth=1 https://github.com toolchain/gcc32
+          mkdir -p toolchain
+          curl -L https://github.com -o clang.tar.gz
+          tar -xzf clang.tar.gz -C toolchain
+          ls -la toolchain/bin
 
-      - name: Build Kernel
+      - name: Build beyond0lte Kernel (KazeSU + NetHunter)
         run: |
-          export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
+          export PATH="$PWD/toolchain/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
-          mkdir -p out
-          make O=out ARCH=arm64 exynos9820-beyond0lte_defconfig
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- LLVM=1 LLVM_IAS=1 Image dtb.img dtbo.img
+          export KBUILD_BUILD_USER="Lordify"
+          export KBUILD_BUILD_HOST="Meow"
 
-      - name: Package AnyKernel3
+          KERNEL_DIR="$(pwd)"
+          OUT_DIR="$KERNEL_DIR/out/beyond0lte"
+
+          make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="clang"
+
+          # Merge NetHunter config fragment if present
+          if [ -f "$KERNEL_DIR/arch/arm64/configs/nethunter.config" ]; then
+            "$KERNEL_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" "$OUT_DIR/.config" "$KERNEL_DIR/arch/arm64/configs/nethunter.config"
+          fi
+
+          # Enable KazeSU with manual hooks (exact flags from build.sh)
+          "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
+            --enable KSU --enable KSU_MANUAL_HOOK \
+            --disable KSU_TRACEPOINT_HOOK --disable KSU_TAMPER_SYSCALL_TABLE \
+            --disable KSU_SUSFS_INLINE_HOOK
+
+          # Force-enable QTS1081B (SR9700 / DM9601) drivers
+          "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
+            --enable MII --enable USB_NET_DRIVERS --enable USB_USBNET \
+            --enable USB_NET_DM9601 --enable USB_NET_SR9700
+
+          make -C "$KERNEL_DIR" O="$OUT_DIR" olddefconfig LLVM=1 CC="clang"
+          make -C "$KERNEL_DIR" O="$OUT_DIR" -j"$(nproc)" LLVM=1 CC="clang"
+
+      - name: Package with Lordify97/Anykernel
         run: |
-          git clone --depth=1 https://github.com AnyKernel3
-          cp out/arch/arm64/boot/Image AnyKernel3/
-          cp out/arch/arm64/boot/dtb.img AnyKernel3/ 2>/dev/null || true
-          cp out/arch/arm64/boot/dtbo.img AnyKernel3/ 2>/dev/null || true
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's|/dev/block/platform/omap/omap_hsmmc.0/by-name/boot|/dev/block/by-name/boot|g' AnyKernel3/anykernel.sh
-          cd AnyKernel3 && zip -r9 ../FreeRunnerKernel-beyond0lte-eth.zip * -x .git README.md *placeholder
+          git clone --depth=1 https://github.com/Lordify97/Anykernel.git AnyKernel
+          cp out/beyond0lte/arch/arm64/boot/Image AnyKernel/Image
+          cd AnyKernel
+          sed -i "/device.name1=.*/c\device.name1=beyond0lte" anykernel.sh
+          zip -r9 ../FrEeRuNnErKeRnEl-beyond0lte-v3.9-r2-KazeSU-NetHunter-ETH.zip * -x .git\* README.md\*
 
-      - name: Upload Kernel Zip
+      - name: Upload Flashable Kernel Zip
         uses: actions/upload-artifact@v4
         with:
-          name: FreeRunnerKernel-beyond0lte-eth
-          path: FreeRunnerKernel-beyond0lte-eth.zip
+          name: FrEeRuNnErKeRnEl-beyond0lte-ETH
+          path: FrEeRuNnErKeRnEl-beyond0lte-v3.9-r2-KazeSU-NetHunter-ETH.zip
