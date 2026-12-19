@@ -1,4 +1,4 @@
-name: Build FreeRunnerKernel S10e (KernelSU + NetHunter + ETH)
+name: Build FreeRunnerKernel S10e (KernelSU-Next + NetHunter + ETH)
 
 on:
   workflow_dispatch:
@@ -22,18 +22,20 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Switch to Official KernelSU
+      - name: Switch to KernelSU-Next (legacy 4.14)
         run: |
           rm -rf KernelSU KernelSU-Next drivers/kernelsu
-          curl -LSs "https://githubusercontent.com" | bash -s v0.9.5
+          curl -LSs "https://githubusercontent.com" | bash -s legacy
 
       - name: Download ZyClang-23 Toolchain
         run: |
           mkdir -p toolchain
-          curl -L https://github.com -o clang.tar.gz
+          CLANG_URL=$(curl -s https://github.com | grep -oE "https://[^\"]+Clang-23[^\"]+\.tar\.gz" | head -n 1)
+          echo "Downloading $CLANG_URL"
+          curl -L "$CLANG_URL" -o clang.tar.gz
           tar -xzf clang.tar.gz -C toolchain
 
-      - name: Build beyond0lte Kernel (KernelSU + NetHunter + ETH)
+      - name: Build beyond0lte Kernel (KernelSU-Next + NetHunter + ETH)
         run: |
           export PATH="$PWD/toolchain/bin:$PATH"
           export ARCH=arm64
@@ -51,9 +53,9 @@ jobs:
             "$KERNEL_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" "$OUT_DIR/.config" "$KERNEL_DIR/arch/arm64/configs/nethunter.config"
           fi
 
-          # Enable standard KernelSU and disable KazeSU/SUSFS-specific symbols
+          # Enable KernelSU-Next (manual hook mode for 4.14) and disable KazeSU-only symbols
           "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
-            --enable KSU \
+            --enable KSU --enable KSU_MANUAL_HOOK \
             --disable KSU_SUSFS --disable KPM --disable NOMOUNT
 
           # Force-enable QTS1081B (SR9700 / DM9601) Ethernet drivers
@@ -70,10 +72,10 @@ jobs:
           cp out/beyond0lte/arch/arm64/boot/Image AnyKernel/Image
           cd AnyKernel
           sed -i "/device.name1=.*/c\device.name1=beyond0lte" anykernel.sh
-          zip -r9 ../FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-NetHunter-ETH.zip * -x .git\* README.md\*
+          zip -r9 ../FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-Next-NetHunter-ETH.zip * -x .git\* README.md\*
 
       - name: Upload Flashable Kernel Zip
         uses: actions/upload-artifact@v4
         with:
-          name: FrEeRuNnErKeRnEl-beyond0lte-KernelSU-ETH
-          path: FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-NetHunter-ETH.zip
+          name: FrEeRuNnErKeRnEl-beyond0lte-KernelSU-Next-ETH
+          path: FrEeRuNnErKeRnEl-beyond0lte-v3.9-KernelSU-Next-NetHunter-ETH.zip
