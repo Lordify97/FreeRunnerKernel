@@ -110,54 +110,29 @@ jobs:
 
             ccache -z
 
-            mkdir -p "$KERNEL_DIR/scripts"
-            cat <<'EOF' > "$KERNEL_DIR/scripts/patch_battery.py"
-import os
-import re
-
+            python3 -c '
+import os, re
 roots = ["drivers/battery", "drivers/battery_v2", "drivers/power", "drivers/mfd"]
-files = []
-for r in roots:
-    if os.path.isdir(r):
-        for root, _, fnames in os.walk(r):
-            for fn in fnames:
-                if fn.endswith(".c") and any(k in fn for k in ("sec_battery", "max77705", "fuelgauge", "fg")):
-                    files.append(os.path.join(root, fn))
-
+files = [os.path.join(r, fn) for base in roots if os.path.isdir(base) for r, _, fns in os.walk(base) for fn in fns if fn.endswith(".c") and any(k in fn for k in ("sec_battery", "max77705", "fuelgauge", "fg"))]
 print(f"Found {len(files)} candidate battery/charger/fg source files:")
 for f in sorted(files):
     print("  -", f)
-
 for path in sorted(files):
     with open(path, "r", encoding="utf-8", errors="ignore") as fh:
         src = fh.read()
     orig = src
-
-    temp_syms = sorted(set(re.findall(r"[A-Za-z0-9_]*(?:temp|therm|fg)[A-Za-z0-9_]*", src, flags=re.IGNORECASE)))
-    if temp_syms:
-        print(f"[TEMP/FG SYMBOLS in {os.path.basename(path)}]: {', '.join(temp_syms[:20])}")
-
-    src = re.sub(
-        r"((?:input_current|chr_input_limit|icl)[^\n;]*?=\s*)(?:75|100)(\s*;)",
-        r"\11500\2 /* patched: raised from low dead-thermistor cap */",
-        src,
-    )
-
-    src = re.sub(
-        r"(thermistor[^\n;]{0,120}(?:err|fail|invalid)[^\n;]{0,120}?(?:input_current|icl)\s*=\s*)(?:0|75|100)(\s*;)",
-        r"\1500\2",
-        src,
-        flags=re.IGNORECASE,
-    )
-
+    syms = sorted(set(re.findall(r"[A-Za-z0-9_]*(?:temp|therm|fg)[A-Za-z0-9_]*", src, flags=re.IGNORECASE)))
+    if syms:
+        print(f"[TEMP/FG SYMBOLS in {os.path.basename(path)}]: " + ", ".join(syms[:20]))
+    src = re.sub(r"((?:input_current|chr_input_limit|icl)[^\n;]*?=\s*)(?:75|100)(\s*;)", r"\11500\2 /* patched: raised from low dead-thermistor cap */", src)
+    src = re.sub(r"(thermistor[^\n;]{0,120}(?:err|fail|invalid)[^\n;]{0,120}?(?:input_current|icl)\s*=\s*)(?:0|75|100)(\s*;)", r"\1500\2", src, flags=re.IGNORECASE)
     if src != orig:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(src)
         print(f"[PATCHED] {path}")
     else:
         print(f"[NO_MATCH] {path}")
-EOF
-            python3 "$KERNEL_DIR/scripts/patch_battery.py"
+'
 
             make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="ccache clang"
 
