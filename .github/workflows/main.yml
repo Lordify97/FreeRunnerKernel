@@ -44,6 +44,7 @@ jobs:
           LOG="$RUNNER_TEMP/kernel-logs/build.log"
           ERR="$RUNNER_TEMP/kernel-logs/errors.log"
           {
+            set -e
             rm -rf KernelSU KernelSU-Next drivers/kernelsu
             git clone --depth=1 -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
             bash KernelSU-Next/kernel/setup.sh
@@ -62,6 +63,7 @@ jobs:
           LOG="$RUNNER_TEMP/kernel-logs/build.log"
           ERR="$RUNNER_TEMP/kernel-logs/errors.log"
           {
+            set -e
             mkdir -p toolchain
             CLANG_TAG="14.0.6-20261022-release"
             CLANG_TAR="Clang-14.0.6-20261022.tar.gz"
@@ -93,6 +95,7 @@ jobs:
           LOG="$RUNNER_TEMP/kernel-logs/build.log"
           ERR="$RUNNER_TEMP/kernel-logs/errors.log"
           {
+            set -e
             export PATH="/usr/lib/ccache:$PWD/toolchain/bin:$PATH"
             export CCACHE_DIR="$RUNNER_TEMP/ccache"
             export CCACHE_MAXSIZE="4G"
@@ -108,51 +111,51 @@ jobs:
             ccache -z
 
             python3 - <<'PYEOF'
-            import os
-            import re
+import os
+import re
 
-            roots = ["drivers/battery", "drivers/battery_v2", "drivers/power", "drivers/mfd"]
-            files = []
-            for r in roots:
-                if os.path.isdir(r):
-                    for root, _, fnames in os.walk(r):
-                        for fn in fnames:
-                            if fn.endswith(".c") and any(k in fn for k in ("sec_battery", "max77705", "fuelgauge", "fg")):
-                                files.append(os.path.join(root, fn))
+roots = ["drivers/battery", "drivers/battery_v2", "drivers/power", "drivers/mfd"]
+files = []
+for r in roots:
+    if os.path.isdir(r):
+        for root, _, fnames in os.walk(r):
+            for fn in fnames:
+                if fn.endswith(".c") and any(k in fn for k in ("sec_battery", "max77705", "fuelgauge", "fg")):
+                    files.append(os.path.join(root, fn))
 
-            print(f"Found {len(files)} candidate battery/charger/fg source files:")
-            for f in sorted(files):
-                print("  -", f)
+print(f"Found {len(files)} candidate battery/charger/fg source files:")
+for f in sorted(files):
+    print("  -", f)
 
-            for path in sorted(files):
-                with open(path, "r", encoding="utf-8", errors="ignore") as fh:
-                    src = fh.read()
-                orig = src
+for path in sorted(files):
+    with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+        src = fh.read()
+    orig = src
 
-                temp_syms = sorted(set(re.findall(r'\b[A-Za-z0-9_]*(?:temp|therm|fg)[A-Za-z0-9_]*\b', src, flags=re.IGNORECASE)))
-                if temp_syms:
-                    print(f"[TEMP/FG SYMBOLS in {os.path.basename(path)}]: {', '.join(temp_syms[:20])}")
+    temp_syms = sorted(set(re.findall(r'\b[A-Za-z0-9_]*(?:temp|therm|fg)[A-Za-z0-9_]*\b', src, flags=re.IGNORECASE)))
+    if temp_syms:
+        print(f"[TEMP/FG SYMBOLS in {os.path.basename(path)}]: {', '.join(temp_syms[:20])}")
 
-                src = re.sub(
-                    r'(\b(?:input_current|chr_input_limit|icl)\b[^\n;]*?=\s*)(?:75|100)(\s*;)',
-                    r'\g<1>1500\g<2> /* patched: raised from low dead-thermistor cap */',
-                    src
-                )
+    src = re.sub(
+        r'(\b(?:input_current|chr_input_limit|icl)\b[^\n;]*?=\s*)(?:75|100)(\s*;)',
+        r'\g<1>1500\g<2> /* patched: raised from low dead-thermistor cap */',
+        src
+    )
 
-                src = re.sub(
-                    r'(thermistor[^\n;]{0,120}(?:err|fail|invalid)[^\n;]{0,120}?\b(?:input_current|icl)\b\s*=\s*)(?:0|75|100)(\s*;)',
-                    r'\g<1>500\g<2>',
-                    src,
-                    flags=re.IGNORECASE
-                )
+    src = re.sub(
+        r'(thermistor[^\n;]{0,120}(?:err|fail|invalid)[^\n;]{0,120}?\b(?:input_current|icl)\b\s*=\s*)(?:0|75|100)(\s*;)',
+        r'\g<1>500\g<2>',
+        src,
+        flags=re.IGNORECASE
+    )
 
-                if src != orig:
-                    with open(path, "w", encoding="utf-8") as fh:
-                        fh.write(src)
-                    print(f"[PATCHED] {path}")
-                else:
-                    print(f"[NO_MATCH] {path}")
-            PYEOF
+    if src != orig:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(src)
+        print(f"[PATCHED] {path}")
+    else:
+        print(f"[NO_MATCH] {path}")
+PYEOF
 
             make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="ccache clang"
 
@@ -222,6 +225,7 @@ jobs:
           LOG="$RUNNER_TEMP/kernel-logs/build.log"
           ERR="$RUNNER_TEMP/kernel-logs/errors.log"
           {
+            set -e
             git clone --depth=1 https://github.com/Lordify97/Anykernel.git AnyKernel
             cp out/beyond0lte/arch/arm64/boot/Image AnyKernel/Image
             cd AnyKernel
