@@ -110,7 +110,8 @@ jobs:
 
             ccache -z
 
-            python3 - <<'PYEOF'
+            mkdir -p "$KERNEL_DIR/scripts"
+            cat <<'EOF' > "$KERNEL_DIR/scripts/patch_battery.py"
 import os
 import re
 
@@ -132,21 +133,21 @@ for path in sorted(files):
         src = fh.read()
     orig = src
 
-    temp_syms = sorted(set(re.findall(r'\b[A-Za-z0-9_]*(?:temp|therm|fg)[A-Za-z0-9_]*\b', src, flags=re.IGNORECASE)))
+    temp_syms = sorted(set(re.findall(r"[A-Za-z0-9_]*(?:temp|therm|fg)[A-Za-z0-9_]*", src, flags=re.IGNORECASE)))
     if temp_syms:
         print(f"[TEMP/FG SYMBOLS in {os.path.basename(path)}]: {', '.join(temp_syms[:20])}")
 
     src = re.sub(
-        r'(\b(?:input_current|chr_input_limit|icl)\b[^\n;]*?=\s*)(?:75|100)(\s*;)',
-        r'\g<1>1500\g<2> /* patched: raised from low dead-thermistor cap */',
-        src
+        r"((?:input_current|chr_input_limit|icl)[^\n;]*?=\s*)(?:75|100)(\s*;)",
+        r"\11500\2 /* patched: raised from low dead-thermistor cap */",
+        src,
     )
 
     src = re.sub(
-        r'(thermistor[^\n;]{0,120}(?:err|fail|invalid)[^\n;]{0,120}?\b(?:input_current|icl)\b\s*=\s*)(?:0|75|100)(\s*;)',
-        r'\g<1>500\g<2>',
+        r"(thermistor[^\n;]{0,120}(?:err|fail|invalid)[^\n;]{0,120}?(?:input_current|icl)\s*=\s*)(?:0|75|100)(\s*;)",
+        r"\1500\2",
         src,
-        flags=re.IGNORECASE
+        flags=re.IGNORECASE,
     )
 
     if src != orig:
@@ -155,7 +156,8 @@ for path in sorted(files):
         print(f"[PATCHED] {path}")
     else:
         print(f"[NO_MATCH] {path}")
-PYEOF
+EOF
+            python3 "$KERNEL_DIR/scripts/patch_battery.py"
 
             make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="ccache clang"
 
