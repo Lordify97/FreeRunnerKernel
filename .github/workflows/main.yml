@@ -25,15 +25,13 @@ jobs:
       - name: Switch to KernelSU-Next (legacy 4.14)
         run: |
           rm -rf KernelSU KernelSU-Next drivers/kernelsu
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+          git clone --depth=1 -b legacy https://github.com KernelSU-Next
+          cd KernelSU-Next/kernel
+          bash setup.sh
 
       - name: Download ZyClang Toolchain
         run: |
-          mkdir -p toolchain
-          CLANG_URL=$(curl -s https://githubusercontent.com | tr -d '\r\n')
-          echo "Downloading $CLANG_URL"
-          curl -L "$CLANG_URL" -o clang.tar.gz
-          tar -xzf clang.tar.gz -C toolchain
+          git clone --depth=1 https://gitlab.com toolchain
 
       - name: Build beyond0lte Kernel (KernelSU-Next + NetHunter + ETH)
         run: |
@@ -48,17 +46,14 @@ jobs:
 
           make -C "$KERNEL_DIR" O="$OUT_DIR" exynos9820-beyond0lte_defconfig LLVM=1 CC="clang"
 
-          # Merge NetHunter config fragment if present
           if [ -f "$KERNEL_DIR/arch/arm64/configs/nethunter.config" ]; then
             "$KERNEL_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" "$OUT_DIR/.config" "$KERNEL_DIR/arch/arm64/configs/nethunter.config"
           fi
 
-          # Enable KernelSU-Next (manual hook mode for 4.14) and disable KazeSU-only symbols
           "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
             --enable KSU --enable KSU_MANUAL_HOOK \
             --disable KSU_SUSFS --disable KPM --disable NOMOUNT
 
-          # Force-enable QTS1081B (SR9700 / DM9601) Ethernet drivers
           "$KERNEL_DIR/scripts/config" --file "$OUT_DIR/.config" \
             --enable MII --enable USB_NET_DRIVERS --enable USB_USBNET \
             --enable USB_NET_DM9601 --enable USB_NET_SR9700
