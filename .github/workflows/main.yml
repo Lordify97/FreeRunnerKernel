@@ -26,8 +26,7 @@ jobs:
         run: |
           rm -rf KernelSU KernelSU-Next drivers/kernelsu
           git clone --depth=1 -b legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
-          cd KernelSU-Next/kernel
-          bash setup.sh
+          bash KernelSU-Next/kernel/setup.sh
 
       - name: Download and extract ZyCromerZ Clang release archive
         run: |
