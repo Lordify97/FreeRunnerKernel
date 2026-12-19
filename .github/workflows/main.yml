@@ -175,6 +175,11 @@ jobs:
             export KBUILD_BUILD_HOST="Meow"
             export KCFLAGS="-Wno-typedef-redefinition"
 
+            # The pinned driver fork defaults to its own manager signature (0x3a7 / eb2e7ac8...), but the KernelSU-Next
+            # manager you use is signed with the upstream key. Your old working kernel had this hash compiled in.
+            export KSU_NEXT_MANAGER_SIZE=0x3e6
+            export KSU_NEXT_MANAGER_HASH=79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7
+
             cd "$KERNEL_DIR"
             ccache -z
             echo "Kernel version: $(make -C "$KERNEL_DIR" -s kernelversion)"
