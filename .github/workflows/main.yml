@@ -29,10 +29,25 @@ jobs:
           cd KernelSU-Next/kernel
           bash setup.sh
 
-      - name: Download ZyClang Toolchain
+      - name: Download and extract ZyCromerZ Clang release archive
         run: |
-          # Replace <zyclang-repo> with your exact GitLab owner/repo path
-          git clone --depth=1 https://gitlab.com/<zyclang-repo>.git toolchain
+          mkdir -p toolchain
+          CLANG_TAG="14.0.6-20261022-release"
+          CLANG_TAR="Clang-14.0.6-20261022.tar.gz"
+
+          wget -q "https://github.com/ZyCromerZ/Clang/releases/download/${CLANG_TAG}/${CLANG_TAR}" -O clang.tar.gz
+          tar -xzf clang.tar.gz -C toolchain
+          rm -f clang.tar.gz
+
+          # Normalize directory layout if the archive contains a single top-level folder
+          if [ ! -x "$PWD/toolchain/bin/clang" ]; then
+            SUBDIR="$(find "$PWD/toolchain" -maxdepth 2 -type f -name clang -perm -111 | head -n 1 | xargs -r dirname | xargs -r dirname)"
+            if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "$PWD/toolchain" ]; then
+              mv "$SUBDIR"/* "$PWD/toolchain/"
+            fi
+          fi
+
+          ls -la "$PWD/toolchain/bin/clang"
 
       - name: Build beyond0lte Kernel (KernelSU-Next + NetHunter + ETH)
         run: |
@@ -62,10 +77,9 @@ jobs:
           make -C "$KERNEL_DIR" O="$OUT_DIR" olddefconfig LLVM=1 CC="ccache clang"
           make -C "$KERNEL_DIR" O="$OUT_DIR" -j"$(nproc)" LLVM=1 CC="ccache clang"
 
-      - name: Package with AnyKernel
+      - name: Package with Lordify97/Anykernel
         run: |
-          # Replace <anykernel-repo> with your exact GitHub owner/repo path (e.g. Lordify97/AnyKernel)
-          git clone --depth=1 https://github.com/<anykernel-repo>.git AnyKernel
+          git clone --depth=1 https://github.com/Lordify97/Anykernel.git AnyKernel
           cp out/beyond0lte/arch/arm64/boot/Image AnyKernel/Image
           cd AnyKernel
           sed -i "/device.name1=.*/c\device.name1=beyond0lte" anykernel.sh
