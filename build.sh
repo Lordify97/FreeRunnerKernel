@@ -201,7 +201,7 @@ build_selected_devices() {
 
     echo -e "\n✅ All selected device builds complete."
 }
-:'
+<< "COMMENT"
 create_github_release() {
     if [ -z "$RELEASE_TAG_VERSION" ]; then
         echo "⚠️ Kernel version for release tag not set. Skipping release."
@@ -288,7 +288,7 @@ create_github_release() {
     echo "✅ GitHub release created successfully."
     rm "$temp_notes_file"
 }
-'
+COMMENT
 get_build_type_selection() {
     local build_choice
 
@@ -379,9 +379,9 @@ get_device_selection() {
     fi
 }
 
-: '
 # KernelSU-Next and FinaSU are submodules. The Kconfig tree sources both of
 # them, so they have to be checked out for every build, stock included.
+<< "COMMENT" 
 ensure_root_provider_sources() {
     local sub
 
@@ -396,7 +396,7 @@ ensure_root_provider_sources() {
         fi
     done
 }
-'
+COMMENT
 main() {
     if [[ "${1:-}" == "--help" ]]; then
         echo "Usage: KSU_NEXT=y ./build.sh"
